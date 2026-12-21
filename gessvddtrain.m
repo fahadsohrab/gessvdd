@@ -30,6 +30,13 @@ default_params.maxIter = 10;
 default_params.K = 5;
 default_params.npt = 1;
 %%
+% Accept older scripts that used Cval. Reject inconsistent settings.
+if isfield(params,'Cval')
+    if isfield(params,'C') && ~isequal(params.C,params.Cval)
+        error('Conflicting C and Cval. Supply only params.C.');
+    end
+    params.C = params.Cval;
+end
 given = fieldnames(params);
 defaults = fieldnames(default_params);
 missingIdx = find(~ismember(defaults, given));
@@ -57,6 +64,7 @@ if params.npt==1
     N = size(Traindata,2);
     Dtrain = ((sum(Traindata'.^2,2)*ones(1,N))+(sum(Traindata'.^2,2)*ones(1,N))'-(2*(Traindata'*Traindata)));
     sigma2 = params.s * mean(mean(Dtrain));  A = 2.0 * sigma2;
+    assert(isscalar(A) && isfinite(A) && A>0,'NPT requires positive kernel width and nonconstant training samples.');
     Ktrain_exp = exp(-Dtrain/A);
     % % center_kernel_matrices
     N = size(Ktrain_exp,2);
@@ -64,8 +72,10 @@ if params.npt==1
     [evcs,evls] = eig(Ktrain);        evls = diag(evls);
     [U, s] = sortEigVecs(evcs,evls);  S = diag(s);
     s_acc = cumsum(s)/sum(s);
+    assert(~isempty(s_acc) && all(isfinite(s_acc)),'No usable kernel eigenvalues.');
     II = find(s_acc>=0.99);
     LL = II(1);
+    assert(params.d <= LL,'d exceeds retained kernel dimension.');
     Phi = ( S(1:LL,1:LL)^(0.5) * U(:,1:LL)' );
     %Saving useful variables for non-linear testing
     npt_data={1,A,Ktrain_exp,Phi,Traindata};%1,A,Ktrain,Phi,Traindata (1 is for flag)
@@ -77,7 +87,11 @@ end
 %Define L for non-basic variant
 if ~strcmp(params.variant, 'basic')
     if isfield(params, 'L')
-        Lt = L;
+        Lt = params.L;
+        nSamples = size(Traindata,2);
+        validateattributes(Lt,{'numeric'},{'real','finite','size',[nSamples nSamples]});
+        assert(norm(Lt-Lt','fro') <= 1e-10*max(1,norm(Lt,'fro')), ...
+            'params.L must be symmetric.');
     else
         Lt = laplacianselect(Traindata, params);
     end
@@ -104,7 +118,7 @@ for ii=1:params.maxIter
     
     SS = pinv(real(sqrtm(Q*St*Q' + 10^-6*eye(size(Q,1))))); % e inverse sqrroot
     reducedData=SS*Q*Traindata;
-    Model = svmtrain(ones(N,1), reducedData', ['-s ',num2str(5),' -t 0 -c ',num2str(params.C)]);
+    Model = svmtrain(ones(N,1), reducedData', ['-s ',num2str(5),' -t 0 -c ',num2str(params.C,17)]);
     Qiter{ii}=SS*Q;
     Modeliter{ii}=Model;
     
