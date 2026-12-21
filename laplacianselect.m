@@ -8,9 +8,11 @@ switch params.variant
         L =  (1/N)*(eye(N) - 1/N *(ones(N,1)*ones(N,1)'));  
     case 'kNN'
         Dtrain = ((sum(Traindata'.^2,2)*ones(1,N))+(sum(Traindata'.^2,2)*ones(1,N))'-(2*(Traindata'*Traindata)));
+        validateattributes(params.K,{'numeric'},{'scalar','integer','>=',1,'<',N});
+        Dtrain(1:N+1:end) = Inf; % Exclude self before selecting neighbors.
         W = zeros(N);
         for ii=1:N
-            [~, ind] = sort(Dtrain(ii,:),'descend');
+            [~, ind] = sort(Dtrain(ii,:),'ascend');
             W(ii,ind(1:params.K)) = 1.0;
         end
         W=(W+W'); %Make symmetric
@@ -27,9 +29,10 @@ switch params.variant
         L=eye(N)-A;
     case 'Sb'
         idx = kmeans(Traindata',params.K);
-        L = 0 ;
+        L = zeros(N);
         for c=1:params.K
             Nc = sum(idx==c);
-            L = L + Nc*(double(idx==c)/Nc - ones(N)/N)*(double(idx==c)/Nc - ones(N)/N)';
+            v = double(idx==c)/Nc - ones(N,1)/N;
+            L = L + Nc*(v*v');
         end
 end
